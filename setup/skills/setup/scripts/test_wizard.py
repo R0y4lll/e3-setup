@@ -415,7 +415,7 @@ c = w(env, "controleer", "--ini", "SVL")
 check("P1 geldt voor SVL in de ketting", punt(c, "P1")["status"] == "fout" and "dossync 2.11" in punt(c, "P1")["detail"], punt(c, "P1")["detail"])
 check("P1 noemt de ketting met de vrager vooraan", "RP, SVL" in punt(c, "P1")["actie"], punt(c, "P1")["actie"])
 c = w(env, "controleer", "--ini", "RP")
-check("R2 wachter voor RP voorbereid, niet ingepland (flow in proef)", punt(c, "R2")["status"] == "klaar-te-zetten", punt(c, "R2"))
+check("R2 wachter voor RP: vrijgegeven, nog in te plannen", punt(c, "R2")["vrijgave"] == "vrij" and punt(c, "R2")["status"] in ("fout", "open"), punt(c, "R2"))
 check("R2 noemt plan-opnames.ps1, -Sinds, de gsm-map, 10 s, claude -p en de lokale inbox",
       all(x in punt(c, "R2")["actie"] for x in ("plan-opnames.ps1", "-Sinds", "gsm-map", "10 s", "claude -p", "E3 Inbox")), punt(c, "R2")["actie"])
 v1 = punt(c, "V1")["actie"]
@@ -500,14 +500,14 @@ check("V1 droog: instellingen van de cloudtaak uit de dienstregeling", all(x in 
 check("droog schrijft niets", foto(t) == voor)
 
 r = w(env, "doe", "R2", "--ini", "RP")
-check("R2 in proef: niet ingepland zonder --inplannen", r["uit"][0].startswith("flow dienst staat in proef"), r["uit"])
+check("R2 vrij: zonder --inplannen vraagt hij enkel een ja", r["uit"][0].startswith("VRAAG: mag ik de wachter 'E3 Dossync opnames wachter RP'"), r["uit"])
 r = w(env, "doe", "R2", "--ini", "RP", "--inplannen")
 check("R2 plant niets zonder ja", r["uit"][0].startswith("VRAAG: mag ik de wachter 'E3 Dossync opnames wachter RP'"), r["uit"])
 (sc / "plan-opnames.ps1").write_text("param([string]$Ini, [string]$Sinds)\n\"niets\"\n", encoding="utf-8")
 r = w(env, "doe", "R2", "--ini", "RP", "--inplannen", "--ja")
 check("R2 merkt een ontbrekende wachter na plan-opnames.ps1", r["uit"][0] == "taak ontbreekt na plan-opnames.ps1: E3 Dossync opnames wachter RP", r["uit"])
 (sc / "plan-opnames.ps1").write_text(WACHTER_PS1, encoding="utf-8")
-r = w(env, "doe", "R2", "--ini", "RP", "--inplannen", "--ja")
+r = w(env, "doe", "R2", "--ini", "RP", "--ja")      # zo doet de setup in PlusOne het
 check("R2 na ja: wachter ingepland, -Sinds meegegeven, oude uurtaak weg",
       r["uit"][0] == "ingepland: E3 Dossync opnames wachter RP; verwijderd: E3 Dossync opnames RP", r["uit"])
 oud_run = [{"n": "E3 run RP", "s": "Ready"}, {"n": "E3 Dossync verwerker", "s": "Ready"}]
@@ -524,7 +524,7 @@ check("V1 zonder oude Windows-taak: enkel de instellingen, nooit een Windows-taa
 
 alle = [{"n": "E3 Dossync opnames wachter RP", "s": "Running"}, {"n": "E3 WhatsApp-live RP", "s": "Running"}]
 c = w(dict(env, E3_TAKEN=json.dumps(alle)), "controleer", "--ini", "RP")
-check("V1 nog niet genoteerd: klaar-te-zetten (cloudtaak, proef)", punt(c, "V1")["status"] == "klaar-te-zetten", punt(c, "V1"))
+check("V1 nog niet genoteerd: nog te doen (cloudtaak)", punt(c, "V1")["status"] in ("fout", "open"), punt(c, "V1"))
 w(env, "noteer", "taak.run", "ok=true", "detail=routine E3 run RP bestaat, Run now zonder ONVOLLEDIG", "--ini", "RP")
 c = w(dict(env, E3_TAKEN=json.dumps(alle)), "controleer", "--ini", "RP")
 check("R2, V1 en G1 ok: wachter in Taakplanner, E3 run als cloudtaak genoteerd zonder Windows-taak",
@@ -534,7 +534,7 @@ c = w(dict(env, E3_TAKEN=json.dumps(alle + [{"n": "E3 run RP", "s": "Ready"}])),
 check("V1 fout zolang de oude Windows-taak 'E3 run RP' er nog staat", punt(c, "V1")["status"] == "fout" and "E3 run RP" in punt(c, "V1")["detail"]
       and "doe V1" in punt(c, "V1")["detail"], punt(c, "V1"))
 c = w(dict(env, E3_TAKEN=json.dumps(alle + [{"n": "E3 run JDS", "s": "Ready"}])), "controleer", "--ini", "JDS")
-check("E3 run als Windows-taak telt nooit als ingepland (JDS zonder notitie)", punt(c, "V1")["status"] == "klaar-te-zetten", punt(c, "V1"))
+check("E3 run als Windows-taak telt nooit als ingepland (JDS zonder notitie)", punt(c, "V1")["status"] in ("fout", "open"), punt(c, "V1"))
 c = w(dict(env, E3_TAKEN=json.dumps(alle + [{"n": "E3 Dossync opnames RP", "s": "Ready"}])), "controleer", "--ini", "RP")
 check("R2 fout zolang de oude uurtaak er nog staat, ook in proef", punt(c, "R2")["status"] == "fout" and "oude taak E3 Dossync opnames RP" in punt(c, "R2")["detail"], punt(c, "R2"))
 c = w(dict(env, E3_TAKEN=json.dumps(alle[1:])), "controleer", "--ini", "RP")

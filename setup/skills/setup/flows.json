@@ -1,6 +1,6 @@
 {
   "versie": "2.4",
-  "bijgewerkt": "2026-11-30",
+  "bijgewerkt": "2026-12-11",
   "uitleg": "Enige plek waar staat wat de wizard aansluit. Een flow die rijp is, zet je hier van 'proef' of 'dicht' op 'vrij'; de wizard zelf verandert dan niet. vrijgave: vrij = alles aansluiten en inplannen, proef = voorbereiden en testen maar geen taak inplannen, dicht = enkel tonen wat ontbreekt. Namen, adressen en de webapp staan niet hier (de repo is publiek) maar in paden.config op de shared drive; de wizard voegt die samen.",
   "domein": "equalsthree.be",
   "repo_dossync": "R0y4lll/e3-dossync",
@@ -444,8 +444,7 @@
         "V1",
         "H1"
       ],
-      "vrijgave": "proef",
-      "reden": "De dienstregeling (wachter per laptop, E3 run in de cloud) is van 27/11, bijgewerkt op 30/11; eerst een week bij een eerste gebruiker zonder stille taken in Dossync › gezondheid.",
+      "vrijgave": "vrij",
       "test": "De wachter staat in Taakplanner zonder de oude taken en er staat geen Windows-taak 'E3 run {INI}' meer; de cloudtaak 'E3 run {INI}' bestaat op claude.ai en een Run now geeft een samenvatting zonder ONVOLLEDIG; na de eerste wachterronde staat Dossync › gezondheid › {INI}.json er en geeft gezondheid.py controle --ini {INI} 'alles draaide'."
     },
     {
