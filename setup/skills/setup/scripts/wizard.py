@@ -4,6 +4,7 @@ Het script ziet de laptop; Claude ziet de connectors en de taken op claude.ai en
 Wat het moet aansluiten staat in ../flows.json, niet in dit script.
 
     python wizard.py checklist                                   eerste scherm: wie ben je en wat gebruik je (lokale pagina)
+    python wizard.py wie < antwoorden.json                       E3 PlusOne "Wie ben je?": profiel bewaren; met team {adres, code} ook team.aanmelding
     python wizard.py controleer [--ini JDS] [--andere-pc]        stand per stap, JSON, schrijft niets
     python wizard.py doe STAP --ini JDS [--droog]                de automatische actie van een pc-stap
     python wizard.py doe R2 --ini JDS --ja [--inplannen]         de wachter inplannen (dienstregeling), enkel na een ja
@@ -1223,18 +1224,38 @@ def bewaar_checklist(m, b):
     fout = adres_fout(m, mail)
     if fout:
         return {"ok": False, "fout": fout}
+    gsm = re.sub(r"[^\d+ ]", "", str(b.get("gsm") or "")).strip()
+    # Team in PlusOne (11/12): met team {adres, code} meldt de collega zich aan in het teamregister van het CRM. Een weigering
+    # (code, initialen, domein) bewaart niets; is het CRM onbereikbaar, dan bewaren we lokaal en probeert PlusOne later opnieuw.
+    team = None
+    tm = b.get("team") if isinstance(b.get("team"), dict) else None
+    if tm and tm.get("adres") and tm.get("code"):
+        delen = naam.split(" ", 1)
+        try:
+            team = team_aanmelding(tm["adres"], {"code": tm["code"], "voornaam": delen[0], "achternaam": delen[1] if len(delen) > 1 else "",
+                                                 "werkadres": mail, "initialen": ini, "gsm": gsm})
+        except E3crmGeweigerd as e:
+            return {"ok": False, "fout": str(e)}
+        except E3crmFout as e:
+            team = {"stand": "onbereikbaar", "fout": str(e)}
+        # Al lid (bv. door een collega toegevoegd op de Teampagina) maar onder andere initialen: die van het team gelden.
+        if team.get("stand") == "lid" and team.get("initialen") and team["initialen"] != ini:
+            return {"ok": False, "fout": f"Je staat in het team als {team['initialen']}. Vul {team['initialen']} in als je initialen."}
     ja = lambda k: b.get(k) in (True, "ja", "true")
     antwoord = {"rol": b.get("rol") if b.get("rol") in ("partner", "consultant") else "consultant",
                 "eigenaar": ja("eigenaar") or b.get("rol") == "eigenaar",
                 "toestel": "iPhone" if str(b.get("toestel")).lower() == "iphone" else "Android",
                 "granola": ja("granola"), "plaud": ja("plaud"), "opnemen": ja("opnemen"), "whatsapp": ja("whatsapp")}
     st = staat(ini)
-    bewaar_staat(ini, {"checklist": {"naam": naam, "mail": mail, "tijd": NU.isoformat(timespec="minutes")},
+    bewaar_staat(ini, {"checklist": {"naam": naam, "mail": mail, "gsm": gsm, "tijd": NU.isoformat(timespec="minutes")},
                        "antwoord": {**dic(st.get("antwoord")), **antwoord}}, False)
     prof = lees_json(PROFIEL, {}) or {}
     if prof.get("initialen") != ini or prof.get("mailbox") != mail:
         schrijf_json(PROFIEL, {**prof, "initialen": ini, "mailbox": mail}, False, "profiel")
-    return {"ok": True, "ini": ini, "mail": mail, "naam": naam, "antwoord": antwoord}
+    uit = {"ok": True, "ini": ini, "mail": mail, "naam": naam, "antwoord": antwoord}
+    if team is not None:
+        uit["team"] = team
+    return uit
 
 
 # ---------- E3CRM: teamregister op de persoonsfiche ----------
@@ -1244,6 +1265,26 @@ E3CRM_CFG = HOME / ".claude" / "e3crm.json"
 
 class E3crmFout(Exception):
     pass
+
+
+class E3crmGeweigerd(E3crmFout):
+    """Het CRM antwoordde, maar weigerde (foute code, initialen bezet, ander domein)."""
+
+
+def team_aanmelding(url, body):
+    """team.aanmelding zonder sleutel, met de teamcode, op het adres van het team (Team.js in het CRM). Geeft de stand."""
+    if not re.fullmatch(r"https://[^\s]+", str(url or "")) and not str(url or "").startswith("http://127.0.0.1"):
+        raise E3crmGeweigerd("het adres van het team is geen https-adres")
+    req = urllib.request.Request(url, data=json.dumps({"actie": "team.aanmelding", **body}).encode("utf-8"),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            a = json.loads(r.read().decode("utf-8"))
+    except Exception as e:
+        raise E3crmFout(f"het CRM van het team is niet bereikbaar ({e.__class__.__name__})")
+    if not a.get("ok"):
+        raise E3crmGeweigerd(a.get("fout") or "het CRM weigerde de aanmelding")
+    return a.get("data") or {}
 
 
 def e3crm_toegang():
@@ -2448,7 +2489,7 @@ def main():
     if a.cmd == "checklist":
         print(json.dumps(checklist(m, a.minuten if a.minuten != 10 else 30, not a.geen_browser), indent=1, ensure_ascii=False))
         return
-    if a.cmd == "wie":       # E3 PlusOne, Setup "Wie ben je?": de antwoorden van de checklist als JSON op stdin
+    if a.cmd == "wie":       # E3 PlusOne, Setup "Wie ben je?": de antwoorden als JSON op stdin, met gsm en team {adres, code} (11/12)
         print(json.dumps(bewaar_checklist(m, json.load(sys.stdin)), indent=1, ensure_ascii=False))
         return
     ini = (a.ini or (lees_json(PROFIEL, {}) or {}).get("initialen") or "").upper()
