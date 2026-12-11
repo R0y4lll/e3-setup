@@ -1,20 +1,23 @@
 <#
-E3 setup, stap 0. Zet een kale Windows-pc klaar voor de setup-wizard, zonder Claude.
+E3 setup, stap 0. Zet een kale Windows-pc klaar en opent PlusOne op de setup, zonder Claude.
 
     Een regel in PowerShell:
     irm https://raw.githubusercontent.com/R0y4lll/e3-setup/main/start.ps1 | iex
 
 Installeert wat ontbreekt (Python, Git, Node, GitHub CLI, Claude Code, de Claude-app, Google Drive voor desktop),
-laat de gebruiker aanmelden bij GitHub, zet de E3-marketplaces en -plugins klaar en opent de checklist.
-Daarna gaat de gebruiker verder in de Claude-app met /setup:setup.
+laat de gebruiker aanmelden bij GitHub, zet de E3-marketplaces en -plugins klaar, installeert PlusOne en opent het.
+Daarna doet de gebruiker de rest in PlusOne: de setup begint met "Welkom bij PlusOne".
 
 Herneembaar: wat al in orde is, wordt overgeslagen. Wachtwoorden en codes typt enkel de gebruiker zelf.
 
     -Droog   toont enkel wat het zou doen
     -Bron    lokale map van e3-setup in plaats van GitHub (test, sandbox)
+    -PlusOneBron  lokale map of adres van PlusOne in plaats van GitHub (test)
+    -PlusOneMap   waar PlusOne komt (standaard %USERPROFILE%\dev\e3-plusone)
+    -NietOpenen   alles klaarzetten, PlusOne niet openen
     -Log     extra map waar het logboek en de stand naartoe gaan (sandbox)
 #>
-param([switch]$Droog, [string]$Bron = "", [string]$Log = "", [switch]$GeenChecklist)
+param([switch]$Droog, [string]$Bron = "", [string]$Log = "", [switch]$NietOpenen, [string]$PlusOneBron = "", [string]$PlusOneMap = "")
 
 $ErrorActionPreference = "Continue"
 $ProgressPreference = "SilentlyContinue"
@@ -24,7 +27,8 @@ try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $Org = "R0y4lll"
 $Markten = [ordered]@{ "e3-setup" = "$Org/e3-setup"; "e3-shared" = "$Org/e3-finance-skills"; "e3-dossync" = "$Org/e3-dossync" }
 $Plugins = @("setup@e3-setup", "tools@e3-shared", "deliverables@e3-shared", "dossync@e3-dossync")
-$PriveRepos = @("$Org/e3-finance-skills", "$Org/e3-dossync")
+$PriveRepos = @("$Org/e3-finance-skills", "$Org/e3-dossync", "$Org/e3-plusone")
+if (-not $PlusOneMap) { $PlusOneMap = Join-Path $env:USERPROFILE "dev\e3-plusone" }
 
 $Map = Join-Path $env:USERPROFILE ".claude\e3-setup"
 New-Item -ItemType Directory -Force -Path $Map | Out-Null
@@ -251,17 +255,48 @@ function Zorg-Plugins([bool]$github) {
     }
 }
 
-# ---------- 5. checklist ----------
+# ---------- 5. PlusOne ----------
 
-function Wizard-Pad {
-    if ($Bron) {
-        $k = Join-Path $Bron "setup\skills\setup\scripts\wizard.py"
-        if (Test-Path $k) { return $k }
+function Snelkoppeling([string]$py) {
+    # python.exe in een geminimaliseerd venster: start.py start zichzelf dan zonder terminal. Nooit verborgen starten,
+    # want dan blijft ook het venster van PlusOne onzichtbaar.
+    $mappen = if ($env:E3_SNELKOPPEL) { @($env:E3_SNELKOPPEL) } else { @([Environment]::GetFolderPath("Programs"), [Environment]::GetFolderPath("Desktop")) }
+    $sh = New-Object -ComObject WScript.Shell
+    foreach ($m in $mappen) {
+        if (-not $m) { continue }
+        $k = $sh.CreateShortcut((Join-Path $m "PlusOne.lnk"))
+        $k.TargetPath = $py
+        $k.Arguments = '"' + (Join-Path $PlusOneMap "start.py") + '"'
+        $k.WorkingDirectory = $PlusOneMap
+        $k.WindowStyle = 7
+        $k.Description = "E3 PlusOne"
+        $k.Save()
     }
-    $k = Get-ChildItem -Path (Join-Path $env:USERPROFILE ".claude\plugins\cache\*\setup\*\skills\setup\scripts\wizard.py") -ErrorAction SilentlyContinue |
-         Sort-Object FullName | Select-Object -Last 1
-    if ($k) { return $k.FullName }
-    return $null
+}
+
+function Zorg-PlusOne([bool]$github) {
+    $py = Python-Pad
+    if (-not $py -or -not (Test-Cmd "git")) { Noteer "PlusOne" "fout" "Python of Git ontbreekt"; return $false }
+    $start = Join-Path $PlusOneMap "start.py"
+    $src = if ($PlusOneBron) { $PlusOneBron } else { "https://github.com/$Org/e3-plusone.git" }
+    if (-not (Test-Path $start)) {
+        if (-not $github -and -not $PlusOneBron) { Noteer "PlusOne" "wacht" "eerst toegang tot GitHub"; return $false }
+        if ($Droog) { Noteer "PlusOne" "zou" "git clone $src $PlusOneMap, onderdelen installeren, pictogram, openen op de setup"; return $false }
+        Schrijf "PlusOne ophalen"
+        & git clone --quiet $src $PlusOneMap 2>&1 | Out-Host
+        if (-not (Test-Path $start)) { Noteer "PlusOne" "fout" "ophalen mislukt (zie hierboven)"; return $false }
+    } else {
+        if ($Droog) { Noteer "PlusOne" "zou" "bijwerken in $PlusOneMap, onderdelen installeren, pictogram, openen op de setup"; return $false }
+        # enkel vooruit: wie in die map zelf iets veranderde, houdt dat
+        & git -C $PlusOneMap pull --ff-only --quiet 2>&1 | Out-Null
+        if ($LASTEXITCODE -ne 0) { Schrijf "PlusOne: niet bijgewerkt, de versie op deze laptop blijft staan" }
+    }
+    Schrijf "Onderdelen van PlusOne installeren (kan enkele minuten duren)"
+    $uit = (& $py -m pip install --disable-pip-version-check -q -r (Join-Path $PlusOneMap "requirements.txt") 2>&1 | Out-String)
+    if ($LASTEXITCODE -ne 0) { Noteer "PlusOne" "fout" ("onderdelen installeren mislukt: " + (Laatste $uit)); return $false }
+    try { Snelkoppeling $py } catch { Schrijf ("Pictogram maken lukte niet: " + $_.Exception.Message) }
+    Noteer "PlusOne" "ok" "staat in $PlusOneMap"
+    return $true
 }
 
 # ---------- uitvoeren ----------
@@ -281,27 +316,19 @@ if (-not $Droog -and (Test-Drive) -and -not (Get-Process -Name GoogleDriveFS -Er
 $gh = Zorg-GitHub
 Zorg-Plugins $gh
 
-$wiz = Wizard-Pad
-$py = Python-Pad
-if ($GeenChecklist) {
-    Noteer "checklist" "overgeslagen" "-GeenChecklist"
-} elseif (-not $wiz -or -not $py) {
-    Noteer "checklist" "fout" "wizard of Python niet gevonden"
-} elseif ($Droog) {
-    Noteer "checklist" "zou" "$py $wiz checklist"
-} else {
-    Gebruiker "De checklist opent in de browser: vul in wie je bent en wat je gebruikt, en klik Bewaren."
-    # stderr niet opvangen: daar staat het adres van de checklist, de gebruiker moet het zien
-    $uit = ((& $py $wiz checklist) | Out-String)
-    if ($uit -match '"ok": true') { Noteer "checklist" "ok" "bewaard" } else { Noteer "checklist" "fout" $uit.Substring(0, [Math]::Min(200, $uit.Length)) }
-}
+$po = Zorg-PlusOne $gh
 
 $fout = @($Stand.Keys | Where-Object { $Stand[$_].uitslag -in @("fout", "gebruiker", "wacht") })
 Write-Host ""
-if ($fout.Count -eq 0 -and -not $Droog) {
-    Schrijf "Stap 0 klaar."
-    Gebruiker "Open de Claude-app (Start > Claude), meld je aan met je werkadres (Team-plan van Equals Three), kies het tabblad Code en typ: /setup:setup"
-    try { Start-Process "shell:AppsFolder\Claude_pzs8sxrjxfjjc!Claude" -ErrorAction Stop } catch {}
+if ($po) {
+    if ($fout.Count) { Schrijf ("Nog niet in orde: " + ($fout -join ", ") + ". De setup in PlusOne helpt je daarmee verder.") }
+    if ($NietOpenen) {
+        Noteer "setup" "overgeslagen" "-NietOpenen"
+    } else {
+        Start-Process -FilePath (Python-Pad) -ArgumentList @(('"' + (Join-Path $PlusOneMap "start.py") + '"'), "--setup") -WorkingDirectory $PlusOneMap -WindowStyle Minimized
+        Noteer "setup" "ok" "PlusOne geopend op de setup"
+        Gebruiker "PlusOne opent met 'Welkom bij PlusOne'. Daar doe je de rest, stap voor stap. Dit zwarte venster mag je sluiten. Later open je PlusOne met het pictogram op je bureaublad."
+    }
 } elseif (-not $Droog) {
     Schrijf ("Nog niet in orde: " + ($fout -join ", ") + ". Los op wat hierboven bij JIJ staat en start dit script opnieuw; het slaat over wat klopt.")
 }

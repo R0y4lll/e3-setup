@@ -2430,7 +2430,8 @@ main{{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["checklist", "controleer", "doe", "noteer", "wacht", "opruimen", "rapport", "sleutel"])
+    ap.add_argument("cmd", choices=["checklist", "wie", "controleer", "doe", "noteer", "wacht", "opruimen", "rapport", "sleutel"])
+    ap.add_argument("--enkel", help="controleer: enkel deze stappen, bv. A3,R1 (E3 PlusOne)")
     ap.add_argument("arg", nargs="*")
     ap.add_argument("--ini")
     ap.add_argument("--droog", action="store_true")
@@ -2447,10 +2448,15 @@ def main():
     if a.cmd == "checklist":
         print(json.dumps(checklist(m, a.minuten if a.minuten != 10 else 30, not a.geen_browser), indent=1, ensure_ascii=False))
         return
+    if a.cmd == "wie":       # E3 PlusOne, Setup "Wie ben je?": de antwoorden van de checklist als JSON op stdin
+        print(json.dumps(bewaar_checklist(m, json.load(sys.stdin)), indent=1, ensure_ascii=False))
+        return
     ini = (a.ini or (lees_json(PROFIEL, {}) or {}).get("initialen") or "").upper()
     if not ini:
         ap.error("geef --ini (je initialen) of vul eerst de checklist in")
     if a.cmd == "controleer":
+        if a.enkel:
+            m = {**m, "stappen": [s for s in m["stappen"] if s["id"] in a.enkel.split(",")]}
         out = controleer(m, ini, a.andere_pc)
     elif a.cmd == "doe":
         out = doe(m, ini, a.arg[0], a.droog)
