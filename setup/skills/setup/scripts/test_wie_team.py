@@ -34,6 +34,8 @@ class CRM(http.server.BaseHTTPRequestHandler):
         ONTVANGEN.append(b)
         if b.get("code") != "goed":
             a = {"ok": False, "fout": "Die teamcode klopt niet."}
+        elif b.get("werkadres") == "kim@equalsthree.be":       # door een collega toegevoegd als KD
+            a = {"ok": True, "data": {"stand": "lid", "initialen": "KD"}}
         elif b.get("initialen") == "JDS":
             a = {"ok": False, "fout": "JDS is al Joëll in het team."}
         else:
@@ -83,6 +85,12 @@ check("het CRM krijgt actie, code, naam gesplitst, werkadres, initialen en gsm",
                   "initialen": "SVL", "gsm": "0475 12 34 56"}, laatste)
 check("geen sleutel in de aanmelding", "token" not in laatste)
 check("profiel bewaard", json.loads(prof.read_text(encoding="utf-8"))["initialen"] == "SVL")
+kim = {"naam": "Kim Daems", "mail": "kim@equalsthree.be", "team": {"adres": URL, "code": "goed"}}
+prof.unlink()
+r = wie({**kim, "ini": "KDA"})
+check("toegevoegd als KD maar KDA ingevuld: zeg welke initialen gelden, niets bewaard", not r["ok"] and "als KD" in r["fout"] and not prof.exists(), r)
+r = wie({**kim, "ini": "KD"})
+check("toegevoegd door een collega: meteen lid", r["ok"] and r["team"]["stand"] == "lid", r)
 srv.shutdown()
 srv.server_close()
 prof.unlink()

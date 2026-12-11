@@ -1238,6 +1238,9 @@ def bewaar_checklist(m, b):
             return {"ok": False, "fout": str(e)}
         except E3crmFout as e:
             team = {"stand": "onbereikbaar", "fout": str(e)}
+        # Al lid (bv. door een collega toegevoegd op de Teampagina) maar onder andere initialen: die van het team gelden.
+        if team.get("stand") == "lid" and team.get("initialen") and team["initialen"] != ini:
+            return {"ok": False, "fout": f"Je staat in het team als {team['initialen']}. Vul {team['initialen']} in als je initialen."}
     ja = lambda k: b.get(k) in (True, "ja", "true")
     antwoord = {"rol": b.get("rol") if b.get("rol") in ("partner", "consultant") else "consultant",
                 "eigenaar": ja("eigenaar") or b.get("rol") == "eigenaar",
